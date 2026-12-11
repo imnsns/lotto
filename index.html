@@ -77,12 +77,14 @@ body.screen .rank li{padding:6px 12px}
 .panel input{font:inherit;font-size:17px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
 .nums{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
 .nums button{aspect-ratio:1;max-width:100%;padding:0;border-radius:50%;background:var(--bg);color:var(--ink);font-family:var(--display);font-weight:400;font-size:clamp(13px,3.6vw,17px);font-variant-numeric:tabular-nums}
-.nums button.on{background:var(--orange);color:var(--on-orange)}
+/* 玩家自己的號碼用中性綠色：橘＝聯亞、藍＝聯揚，兩家都不偏 */
+:root{--pick:#1FA971;--on-pick:#03261A}
+.nums button.on{background:var(--pick);color:var(--on-pick)}
 .acts{display:flex;gap:8px;flex-wrap:wrap}
 .acts .grow{flex:1}
 .ticket .row{justify-content:flex-start}
 .ticket .ball{background:var(--bg);color:var(--ink)}
-.ticket .ball.hit{background:var(--orange);color:var(--on-orange)}
+.ticket .ball.hit{background:var(--pick);color:var(--on-pick)}
 .ticket .ball.sp{background:var(--special);color:var(--on-special)}
 .prize{font-family:var(--display);font-size:30px;color:var(--orange-ink);line-height:1.1}
 .prize small{display:block;font-family:var(--body);font-size:14px;color:var(--ink);font-weight:700}
@@ -149,18 +151,20 @@ async function pub(topic,obj){
   return false;
 }
 function connect(onGame,onPlayer){
-  let opened=false;
+  let opened=false,openT=0;
   const t=setTimeout(()=>{if(!opened)offerDemo()},5000);
   es=new EventSource(`${NTFY}/${TOPIC},${TP}/sse?since=12h`);
-  es.onopen=()=>{opened=true;clearTimeout(t);if(!demo)showMsg("")};
+  /* 連線時伺服器會先補送最近 12 小時的舊訊息：發佈時間早於「連上那一刻」的都是舊紀錄，直接套用、不播開球動畫 */
+  es.onopen=()=>{opened=true;clearTimeout(t);openT=Date.now()/1000-3;if(!demo)showMsg("")};
+  es.addEventListener("open",e=>{if(e&&e.data){try{const o=JSON.parse(e.data);if(typeof o.time==="number")openT=o.time}catch(x){}}});
   es.onerror=()=>{if(opened&&!demo)showMsg("連線中斷，正在自動重新連線…",true)};
   es.onmessage=e=>{
     let m,d;try{m=JSON.parse(e.data)}catch(x){return}
-    if(m.event==="open"){opened=true;clearTimeout(t);if(!demo)showMsg("");return}
+    if(m.event==="open"){opened=true;clearTimeout(t);if(typeof m.time==="number")openT=m.time;if(!demo)showMsg("");return}
     if(m.event!=="message"||!m.message)return;
     try{d=JSON.parse(m.message)}catch(x){return}
     if(!d||typeof d!=="object"||typeof d.round!=="string"||typeof d.t!=="number")return;
-    if(m.topic===TOPIC)onGame(d);else if(m.topic===TP&&typeof d.id==="string")onPlayer(d);
+    if(m.topic===TOPIC)onGame(d,typeof m.time==="number"&&m.time<openT);else if(m.topic===TP&&typeof d.id==="string")onPlayer(d);
   };
 }
 /* 預覽視窗等沙盒環境會擋表單送出：改由程式觸發，所有環境都能用 */
@@ -213,7 +217,8 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const pad=n=>String(n).padStart(2,"0");
 const cls=n=>n%2?"o":"b";
-const isScreen=()=>location.hash==="#screen"||location.hash==="#host";
+/* 大螢幕版面：#screen，或用電腦（寬螢幕）開 #host。主持人用手機開 #host 時是一般手機版面，也能自己選號投注一起玩 */
+const isScreen=()=>location.hash==="#screen"||(location.hash==="#host"&&innerWidth>=760);
 const reduce=matchMedia("(prefers-reduced-motion: reduce)").matches;
 /* ---------- 音效（Web Audio 即時合成，不需音檔） ---------- */
 let actx=null,soundOn=store.get("partylotto:sound")!=="off";
@@ -332,11 +337,11 @@ function frame(){
   requestAnimationFrame(frame);
 }
 
-function syncDrum(){
+function syncDrum(instant){
   if(!game){drumBalls.length||fillDrum([]);return}
   if(game.round!==curRound){curRound=game.round;shown=(game.balls||[]).length;qMax=shown-1;queue=[];newestShown=-1;fillDrum(game.balls||[]);return}
   const balls=game.balls||[];
-  if(balls.length<shown){shown=balls.length;qMax=shown-1;queue=[];fillDrum(balls);return}
+  if(balls.length<shown||(instant&&balls.length>shown+queue.length)){shown=balls.length;qMax=shown-1;queue=[];newestShown=-1;fillDrum(balls);return}
   /* 主持人會先套用自己的狀態、再收到伺服器回傳的同一份：用 qMax 記錄已排進動畫的最後一顆，避免同一顆球跑兩次 */
   for(let i=Math.max(shown,qMax+1);i<balls.length;i++){queue.push(i);qMax=i}
   runQueue();
@@ -344,12 +349,14 @@ function syncDrum(){
 async function runQueue(){
   if(animating||!queue.length)return;animating=true;renderHost();
   while(queue.length){
-    const i=queue.shift(),n=game.balls[i];
+    const i=queue.shift(),rd=curRound,n=game.balls[i];if(i<shown||n==null)continue;
     sfx.rattle(reduce?.6:2.2);if(!reduce){spinUntil=performance.now()+2200;await new Promise(r=>setTimeout(r,2200))}
+    if(curRound!==rd||i<shown)continue; /* 動畫途中換局或已直接套用：這顆不播 */
     drumBalls=drumBalls.filter(b=>b.n!==n);
     popBall={n,special:false,t0:performance.now()};sfx.pop();{const tk=isScreen()?null:myTicket();if(tk&&tk.picks.includes(n))sfx.hit();
       if(tk&&i===DRAW-1&&judge(tk.picks,game.balls).t!=null)setTimeout(()=>sfx.win(),900)}
     if(!reduce)await new Promise(r=>setTimeout(r,700));
+    if(curRound!==rd)continue;
     shown=i+1;newestShown=i;renderAll();
     if(!reduce)await new Promise(r=>setTimeout(r,1000)); /* 多停一秒讓大家看清楚開出的球 */
     if(queue.length&&!reduce)await new Promise(r=>setTimeout(r,500));
@@ -471,8 +478,8 @@ function resultCanvas(tk,balls,r){
   T("玩家",262,28,"#6B7075",F,400);T(tk.name,320,64,"#26282A",F,900);
   T("本局開出號碼",430,32,"#6B7075",F,700);
   const sorted=balls.slice().sort((a,b)=>a-b),rows=row(sorted,505,46,n=>n%2?["#FF801E","#2A1300"]:["#00A3E0","#00202D"]);
-  const y2=505+rows*115+40;T("我的號碼（橘色＝對中）",y2,32,"#6B7075",F,700);
-  const pr=row(tk.picks,y2+80,54,n=>balls.includes(n)?["#FF801E","#2A1300"]:["#E3E5E7","#6B7075"],6);
+  const y2=505+rows*115+40;T("我的號碼（綠色＝對中）",y2,32,"#6B7075",F,700);
+  const pr=row(tk.picks,y2+80,54,n=>balls.includes(n)?["#1FA971","#03261A"]:["#E3E5E7","#6B7075"],6);
   const yp=y2+80+pr*135+40;
   if(r.t!=null){x.fillStyle="#FFF1E5";x.beginPath();x.roundRect(80,yp-20,W-160,230,28);x.fill();x.strokeStyle="#FF801E";x.lineWidth=6;x.stroke();
     T(TIERS[r.t],yp+70,110,"#B85000",F,900);T(`對中 ${r.m} 個號碼`,yp+165,40,"#26282A",F,700)}
@@ -538,19 +545,19 @@ async function submitBet(name){
 
 /* ---------- boot ---------- */
 if(isHost)setRange(cfg.maxn,cfg.draw);readColors();sizeCanvas();fillDrum([]);requestAnimationFrame(frame);renderAll();
-addEventListener("resize",sizeCanvas);
+addEventListener("resize",()=>{sizeCanvas();const w=isScreen();if(w!==document.body.classList.contains("screen")){renderAll();requestAnimationFrame(sizeCanvas)}});
 $("#bgmBtn").hidden=!(isHost||isScreen());$("#bgmBtn").textContent="背景音樂："+(bgmOn?"開":"關");$("#bgmBtn").setAttribute("aria-pressed",bgmOn);$("#bgmBtn").addEventListener("click",()=>setBgm(!bgmOn));
 $("#sndBtn").textContent="音效："+(soundOn?"開":"關");$("#sndBtn").setAttribute("aria-pressed",soundOn);$("#sndBtn").addEventListener("click",()=>setSound(!soundOn));
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change",readColors);
 new MutationObserver(readColors).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
 addEventListener("hashchange",()=>location.reload());
 let rq=0;function schedule(){if(!rq)rq=requestAnimationFrame(()=>{rq=0;renderAll()})}
-function onGame(d){
+function onGame(d,replay){
   if(!Array.isArray(d.balls)||typeof d.phase!=="string")return;if(game&&(d.t<game.t||(d.t===game.t&&d.round===game.round&&d.phase===game.phase&&d.balls.length===game.balls.length)))return;
   const prevRound=game?.round;game=d;{const g=gHist[d.round];if(!g||g.t<=d.t)gHist[d.round]=d}
   setRange(+d.maxn||30,+d.draw||6);TIERS=Array.isArray(d.prizes)&&d.prizes.length===4?d.prizes.map(String):DEF_TIERS;
   if(game.round!==prevRound){picks=[];editing=false;confirmClose=confirmNew=confirmEnd=confirmRestart=moreOpen=false}
-  syncDrum();schedule();
+  syncDrum(!!replay);schedule();
 }
 function onPlayer(d){if(!Array.isArray(d.picks))return;{const h=pHist[d.round]||(pHist[d.round]={}),o2=h[d.id];if(!o2||o2.t<=d.t)h[d.id]=d}const o=pmap[d.id];if(o&&o.t>d.t)return;pmap[d.id]=d;players=Object.values(pmap);schedule()}
 connect(onGame,onPlayer);
