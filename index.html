@@ -60,8 +60,8 @@ body.screen .drumbox{max-width:min(520px,calc(100vh - var(--chrome,300px)))}
 .row .plus{font-family:var(--display);color:var(--muted);font-size:18px}
 .ball{width:38px;height:38px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;
   font-family:var(--display);font-size:15px;font-variant-numeric:tabular-nums;flex:none}
-body.screen .row .ball{--bs:clamp(36px,min(4.6vw,7.5vh),64px);width:var(--bs);height:var(--bs);font-size:calc(var(--bs)*.42)}
-body.screen{--chrome:330px}body.screen.hosting{--chrome:400px}
+body.screen .row .ball{--bs:clamp(30px,min(calc(4.6vw / var(--k,1)),7.5vh),64px);width:var(--bs);height:var(--bs);font-size:calc(var(--bs)*.42)}
+body.screen{--chrome:330px}body.screen.hosting{--chrome:430px}
 body.screen #result{gap:clamp(3px,.5vw,8px)}
 body.screen .stage{gap:8px;padding:12px}
 body.screen .rank li{padding:6px 12px}
@@ -131,7 +131,7 @@ body.screen .scr{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);
       <div id="board"></div>
     </div>
   </div>
-  <div class="sub" id="ver" style="text-align:center;font-size:11px;opacity:.7">版本 12/11-v4</div>
+  <div class="sub" id="ver" style="text-align:center;font-size:11px;opacity:.7">版本 12/11-v5</div>
   <a id="modeLink" class="sub" href="#screen">大螢幕模式（投影用）→</a>
 </div>
 
@@ -182,7 +182,7 @@ function offerDemo(){
 }
 function showMsg(t,warn){const m=document.querySelector("#msg");m.hidden=!t;m.textContent=t||"";m.classList.toggle("warn",!!warn)}
 
-let MAXN=20,BR=0.07,DRAW=10;const PICK=6;const DRAWS=[6,7,8,9,10];
+let MAXN=20,BR=0.07,DRAW=10;const PICK=6;const DRAWS=[6,7,8,9,10,11,12];
 /* 獎項：0 頭獎(中6)・1 貳獎(中5)・2 參獎(中4)・3 普獎(中3)・4 槓龜獎(全部沒中) */
 const DEF_TIERS=["頭獎","貳獎","參獎","普獎","槓龜獎"];let TIERS=DEF_TIERS;
 const normTiers=a=>Array.isArray(a)&&a.length>=4?[0,1,2,3,4].map(i=>String(a[i]||DEF_TIERS[i])):DEF_TIERS;
@@ -375,6 +375,7 @@ async function runQueue(){
 
 /* ---------- DOM render ---------- */
 function renderResult(){
+  $("#result").style.setProperty("--k",Math.max(1,DRAW/10)); /* 開 11–12 顆時球縮小，大螢幕仍排成一排 */
   const b=revealed();let h="";
   for(let i=0;i<DRAW;i++){
     h+=b[i]!=null?`<span class="ball ${cls(b[i])} ${i===newestShown?"new":""}" title="第${i+1}顆">${pad(b[i])}</span>`
@@ -433,7 +434,7 @@ function renderBoard(){
   if(!rows.length){el.innerHTML=`<section class="board"><h3>得獎名單</h3><div class="note">還沒有人投注。</div></section>`;return}
   if(!b.length){el.innerHTML=`<section class="board"><h3>已投注 ${rows.length} 人</h3><ol class="rank">${rows.slice().sort((a,c)=>(a.t||0)-(c.t||0)).map(p=>`<li class="${p.id===uid?"me":""}"><span class="nm">${esc(p.name||"玩家")}</span><span class="tag z">已投注</span></li>`).join("")}</ol></section>`;return}
   rows.sort((a,c)=>(a.t??99)-(c.t??99)||c.m-a.m);
-  const done=b.length===DRAW,wins=rows.filter(p=>p.t!=null).length,max=isScreen()?Math.max(5,Math.min(14,Math.floor((innerHeight-170)/40))):10;
+  const done=b.length===DRAW,wins=rows.filter(p=>p.t!=null).length,max=isScreen()?Math.max(5,Math.min(14,Math.floor((innerHeight-(isHost?240:170))/40))):10;
   let list=rows.slice(0,max);const mi=rows.findIndex(p=>p.id===uid);if(mi>=max)list.push(rows[mi]);
   el.innerHTML=`<section class="board"><h3>${done?`得獎名單・${wins} 人中獎`:game.phase==="ended"?"本局提前結束・對中最多":"目前對中最多"}</h3><ol class="rank">${list.map(p=>`<li class="${p.id===uid?"me":""}"><span class="nm">${esc(p.name||"玩家")}</span>${
     p.t!=null?`<span class="tag w">${TIERS[p.t]}</span>`:p.m?`<span class="tag r">中 ${p.m} 個</span>`:`<span class="tag z">—</span>`}</li>`).join("")}</ol></section>`;
@@ -474,7 +475,7 @@ function renderAll(){document.body.classList.toggle("screen",isScreen());documen
 
 /* ---------- 結果圖：開完獎後產生一張圖片，讓玩家存到相簿給工作人員看 ---------- */
 function resultCanvas(tk,balls,r){
-  const W=1080,H=505+Math.ceil(DRAW/5)*115+40+80+135+40+210+130,c=document.createElement("canvas");S=2;c.width=W*S;c.height=H*S;const x=c.getContext("2d");x.scale(S,S); /* 2 倍解析度：2160 px 寬 */
+  const W=1080,H=505+Math.ceil(DRAW/(DRAW>10?6:5))*115+40+80+135+40+210+130,c=document.createElement("canvas");S=2;c.width=W*S;c.height=H*S;const x=c.getContext("2d");x.scale(S,S); /* 2 倍解析度：2160 px 寬 */
   const F='"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif',N='Bungee,"Arial Black",sans-serif';
   const T=(t,y,size,col,font=F,w=700)=>{x.font=`${w} ${size}px ${font}`;x.fillStyle=col;x.textAlign="center";x.textBaseline="middle";x.fillText(t,W/2,y)};
   const ball=(cx,cy,rad,n,bg,fg)=>{x.beginPath();x.arc(cx,cy,rad,0,Math.PI*2);x.fillStyle=bg;x.fill();x.font=`${Math.round(rad*.9)}px ${N}`;x.fillStyle=fg;x.textAlign="center";x.textBaseline="middle";x.fillText(pad(n),cx,cy+rad*.06)};
@@ -487,7 +488,7 @@ function resultCanvas(tk,balls,r){
   x.fillStyle="#F3F4F5";x.beginPath();x.roundRect(80,220,W-160,150,24);x.fill();
   T("玩家",262,28,"#6B7075",F,400);T(tk.name,320,64,"#26282A",F,900);
   T("本局開出號碼",430,32,"#6B7075",F,700);
-  const sorted=balls.slice().sort((a,b)=>a-b),rows=row(sorted,505,46,n=>n%2?["#FF801E","#2A1300"]:["#00A3E0","#00202D"]);
+  const sorted=balls.slice().sort((a,b)=>a-b),rows=row(sorted,505,46,n=>n%2?["#FF801E","#2A1300"]:["#00A3E0","#00202D"],DRAW>10?6:5);
   const y2=505+rows*115+40;T("我的號碼（綠色＝對中）",y2,32,"#6B7075",F,700);
   const pr=row(tk.picks,y2+80,54,n=>balls.includes(n)?["#1FA971","#03261A"]:["#E3E5E7","#6B7075"],6);
   const yp=y2+80+pr*135+40;
