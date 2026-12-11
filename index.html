@@ -131,7 +131,7 @@ body.screen .scr{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);
       <div id="board"></div>
     </div>
   </div>
-  <div class="sub" id="ver" style="text-align:center;font-size:11px;opacity:.7">版本 12/11-v3</div>
+  <div class="sub" id="ver" style="text-align:center;font-size:11px;opacity:.7">版本 12/11-v4</div>
   <a id="modeLink" class="sub" href="#screen">大螢幕模式（投影用）→</a>
 </div>
 
@@ -183,7 +183,9 @@ function offerDemo(){
 function showMsg(t,warn){const m=document.querySelector("#msg");m.hidden=!t;m.textContent=t||"";m.classList.toggle("warn",!!warn)}
 
 let MAXN=20,BR=0.07,DRAW=10;const PICK=6;const DRAWS=[6,7,8,9,10];
-const DEF_TIERS=["頭獎","貳獎","參獎","普獎"];let TIERS=DEF_TIERS;
+/* 獎項：0 頭獎(中6)・1 貳獎(中5)・2 參獎(中4)・3 普獎(中3)・4 槓龜獎(全部沒中) */
+const DEF_TIERS=["頭獎","貳獎","參獎","普獎","槓龜獎"];let TIERS=DEF_TIERS;
+const normTiers=a=>Array.isArray(a)&&a.length>=4?[0,1,2,3,4].map(i=>String(a[i]||DEF_TIERS[i])):DEF_TIERS;
 const CFG_KEY="partylotto:cfg";let cfg=null;
 const RANGES=[20,25,30,35,38,42,49];
 function loadCfg(key,def){try{const c=JSON.parse(store.get(key)||"null");return c&&typeof c==="object"?{...def,...c}:{...def}}catch(e){return {...def}}}
@@ -192,9 +194,9 @@ function closeCfg(){$("#settings").innerHTML=""}
 cfg=loadCfg(CFG_KEY,{title:"樂透開獎",sub:"",maxn:20,draw:10,prizes:DEF_TIERS});
 function setRange(n,d){MAXN=RANGES.includes(n)?n:30;DRAW=DRAWS.includes(d)?d:6;BR=MAXN<=20?0.07:MAXN<=30?0.058:MAXN<=38?0.052:0.045}
 function hdr(){const t=game?.title||(isHost?cfg.title:"樂透開獎"),s0=game?(game.sub||""):(isHost?cfg.sub:"");
-  applyHeader(t,(s0?s0+"・":"")+`${MAXN} 選 6・開 ${DRAW} 顆・中 3 個就有獎`)}
+  applyHeader(t,(s0?s0+"・":"")+`${MAXN} 選 6・開 ${DRAW} 顆・中 3 個以上有獎・全沒中也有獎`)}
 function openCfg(){
-  const lv=["對中 6 個","對中 5 個","對中 4 個","對中 3 個"];
+  const lv=["對中 6 個","對中 5 個","對中 4 個","對中 3 個","全部沒中（對中 0 個）"];
   $("#settings").innerHTML=`<form class="panel cfg" id="cfgf"><h2>遊戲設定</h2>
     <label>標題<input id="cTitle" maxlength="20" value="${esc(cfg.title)}"></label>
     <label>副標（可留空）<input id="cSub" maxlength="40" value="${esc(cfg.sub)}"></label>
@@ -207,7 +209,7 @@ function openCfg(){
   $("#cClose").addEventListener("click",closeCfg);
   $("#cfgf").addEventListener("submit",e=>{e.preventDefault();
     cfg={title:$("#cTitle").value.trim()||"樂透開獎",sub:$("#cSub").value.trim(),maxn:+$("#cMax").value,draw:+$("#cDraw").value,
-      prizes:[0,1,2,3].map(i=>$("#cP"+i).value.trim()||DEF_TIERS[i])};
+      prizes:[0,1,2,3,4].map(i=>$("#cP"+i).value.trim()||DEF_TIERS[i])};
     store.set(CFG_KEY,JSON.stringify(cfg));
     if(!game){$("#cInfo").innerHTML=`<b>已儲存</b>，按「開放投注」後套用。`;setRange(cfg.maxn,cfg.draw);fillDrum([]);hdr();renderAll();return}
     const bet=players.filter(p=>p.round===game.round&&Array.isArray(p.picks)).length;
@@ -281,7 +283,7 @@ let qMax=-1,shown=0,curRound=null,queue=[],animating=false,newestShown=-1;
 
 function judge(p,balls){
   const m=p.filter(n=>balls.includes(n)).length;
-  const t=balls.length>=DRAW&&m>=3?6-m:null;
+  const done=balls.length>=DRAW,t=done&&m>=3?6-m:done&&m===0?4:null;
   return {m,s:false,t};
 }
 const revealed=()=>(game?.balls||[]).slice(0,shown);
@@ -411,7 +413,8 @@ function renderPanel(){
   }
   if(!tk){el.innerHTML=`<div class="panel"><h2>這一局你沒有投注</h2><p class="sub" style="margin:0">一起看開獎，下一局記得在投注時間內選號。</p></div>`;return}
   const b=revealed(),r=judge(tk.picks,b),left=DRAW-b.length;
-  const hint=game.phase==="ended"?`<div class="sub"><b>本局已提前結束</b>，沒有開完球，這局不發獎。</div>`:b.length===DRAW?(r.t!=null?`<div class="prize">${TIERS[r.t]}！<small>中 ${r.m} 個，快舉手領獎！</small></div>`:`<div class="sub">這局沒中，下一局再拚。</div>`)
+  const hint=game.phase==="ended"?`<div class="sub"><b>本局已提前結束</b>，沒有開完球，這局不發獎。</div>`:b.length===DRAW?(r.t!=null?`<div class="prize">${TIERS[r.t]}！<small>${r.m?`中 ${r.m} 個`:"一個都沒中，反而中獎"}，快舉手領獎！</small></div>`:`<div class="sub">這局沒中，下一局再拚。</div>`)
+    :b.length&&r.m===0?`<div class="sub"><b>還沒中任何號碼！</b>再中 3 個有獎，或撐到最後一個都不中，拿「${esc(TIERS[4])}」</div>`
     :b.length&&r.m<3&&3-r.m<=left?`<div class="sub"><b>再中 ${3-r.m} 個就有獎！</b>還剩 ${left} 顆球</div>`
     :b.length&&r.m>=3?`<div class="sub"><b>已經中獎了！</b>再中越多獎越大</div>`:"";
   el.innerHTML=`<div class="panel ticket"><div class="phase"><span><b>${esc(tk.name)}</b> 的彩券</span><span>中 ${r.m} 個</span></div>
@@ -519,8 +522,8 @@ function downloadCsv(){
   const tm=ms=>{const d=new Date(ms);return `${d.getMonth()+1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`};
   const nums=a=>a.slice().sort((x,y)=>x-y).map(pad).join(" ");
   const rows=[["局次","開局時間","號碼範圍","開出號碼","玩家","選的號碼","對中號碼","對中數","獎項"]];
-  rounds.forEach((g,i)=>{const tiers=Array.isArray(g.prizes)&&g.prizes.length===4?g.prizes:DEF_TIERS,need=+g.draw||6;
-    const ps=Object.values(pHist[g.round]||{}).map(p=>{const hit=p.picks.filter(n=>g.balls.includes(n)),m=hit.length,t=g.balls.length>=need&&m>=3?6-m:null;return {...p,hit,m,t}})
+  rounds.forEach((g,i)=>{const tiers=normTiers(g.prizes),need=+g.draw||6;
+    const ps=Object.values(pHist[g.round]||{}).map(p=>{const hit=p.picks.filter(n=>g.balls.includes(n)),m=hit.length,dn=g.balls.length>=need,t=dn&&m>=3?6-m:dn&&m===0?4:null;return {...p,hit,m,t}})
       .sort((a,b)=>(a.t??99)-(b.t??99)||b.m-a.m||String(a.name).localeCompare(String(b.name),"zh-Hant"));
     if(!ps.length)rows.push([i+1,tm(g.startedAt),`1–${g.maxn||30}`,nums(g.balls),"（無人投注）","","","",""]);
     ps.forEach(p=>rows.push([i+1,tm(g.startedAt),`1–${g.maxn||30}`,nums(g.balls),p.name||"玩家",nums(p.picks),nums(p.hit),p.m,p.t!=null?tiers[p.t]:"未中獎"]))});
@@ -562,7 +565,7 @@ let rq=0;function schedule(){if(!rq)rq=requestAnimationFrame(()=>{rq=0;renderAll
 function onGame(d,replay){
   if(!Array.isArray(d.balls)||typeof d.phase!=="string")return;if(game&&(d.t<game.t||(d.t===game.t&&d.round===game.round&&d.phase===game.phase&&d.balls.length===game.balls.length)))return;
   const prevRound=game?.round;game=d;{const g=gHist[d.round];if(!g||g.t<=d.t)gHist[d.round]=d}
-  setRange(+d.maxn||30,+d.draw||6);TIERS=Array.isArray(d.prizes)&&d.prizes.length===4?d.prizes.map(String):DEF_TIERS;
+  setRange(+d.maxn||30,+d.draw||6);TIERS=normTiers(d.prizes);
   if(game.round!==prevRound){picks=[];editing=false;confirmClose=confirmNew=confirmEnd=confirmRestart=moreOpen=false}
   /* 舊紀錄會一次湧進好幾十筆：等最後一筆到了才更新搖獎機，中間的狀態不畫，避免球在機器裡亂跳 */
   if(replay){clearTimeout(onGame._rt);onGame._rt=setTimeout(()=>{syncDrum(true);schedule()},250)}else{clearTimeout(onGame._rt);syncDrum(false)}
