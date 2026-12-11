@@ -452,7 +452,7 @@ function renderHost(){
   on("#hCancel",()=>{confirmClose=confirmNew=confirmEnd=confirmRestart=moreOpen=false;renderHost()});on("#hDraw",drawBall1);
 }
 function renderAll(){document.body.classList.toggle("screen",isScreen());document.body.classList.toggle("hosting",!!isHost);$("#bgmBtn").hidden=!(isHost||isScreen());hdr();
-  $("#modeLink").hidden=isHost;$("#modeLink").textContent=isScreen()?"← 回到我的彩券":"大螢幕模式（投影用）→";$("#modeLink").href=isScreen()?"#":"#screen";
+  $("#modeLink").hidden=true; /* 參與者只用手機玩：不顯示大螢幕切換連結；大螢幕請直接開 #screen */$("#modeLink").textContent=isScreen()?"← 回到我的彩券":"大螢幕模式（投影用）→";$("#modeLink").href=isScreen()?"#":"#screen";
   renderHost();renderPhase();renderResult();renderPanel();renderBoard()}
 
 /* ---------- 結果圖：開完獎後產生一張圖片，讓玩家存到相簿給工作人員看 ---------- */
