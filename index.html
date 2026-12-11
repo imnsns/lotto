@@ -117,7 +117,7 @@ body.screen .scr{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);
     <button type="button" class="btn-ghost" id="sndBtn" style="padding:6px 12px;font-size:13px" aria-pressed="true">音效：開</button>
     <button type="button" class="btn-ghost" id="bgmBtn" style="padding:6px 12px;font-size:13px" hidden>背景音樂：開</button>
   </header>
-  <div id="msg" class="note">連線中…</div>
+  <div id="msg" class="note" hidden>連線中…</div>
   <div id="host" class="host" hidden></div>
   <div id="settings"></div>
   <div class="scr">
@@ -131,7 +131,7 @@ body.screen .scr{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);
       <div id="board"></div>
     </div>
   </div>
-  <div class="sub" id="ver" style="text-align:center;font-size:11px;opacity:.7">版本 12/11-v2</div>
+  <div class="sub" id="ver" style="text-align:center;font-size:11px;opacity:.7">版本 12/11-v3</div>
   <a id="modeLink" class="sub" href="#screen">大螢幕模式（投影用）→</a>
 </div>
 
@@ -154,6 +154,7 @@ async function pub(topic,obj){
 function connect(onGame,onPlayer){
   let opened=false,openT=0;
   const t=setTimeout(()=>{if(!opened)offerDemo()},5000);
+  setTimeout(()=>{if(!opened&&!demo)showMsg("連線中…")},1500); /* 一般 1 秒內就連上：不先顯示提示，畫面就不會往上跳 */
   es=new EventSource(`${NTFY}/${TOPIC},${TP}/sse?since=12h`);
   /* 連線時伺服器會先補送最近 12 小時的舊訊息：發佈時間早於「連上那一刻」的都是舊紀錄，直接套用、不播開球動畫 */
   es.onopen=()=>{opened=true;clearTimeout(t);openT=Date.now()/1000-3;if(!demo)showMsg("")};
@@ -298,11 +299,16 @@ let drumBalls=[],spinUntil=0,popBall=null,colors={};
 function readColors(){const cs=getComputedStyle(document.documentElement);
   for(const k of["orange","on-orange","blue","on-blue","drum","drum-rim","ink","muted","special","on-special"])colors[k]=cs.getPropertyValue("--"+k).trim()}
 function sizeCanvas(){const r=cv.getBoundingClientRect(),d=devicePixelRatio||1;cv.width=Math.max(1,r.width*d);cv.height=Math.max(1,r.height*d)}
+/* 重新裝球時：原本就在機器裡的球留在原位，只補上缺的；新放進去的球先在背景模擬落定，畫面不會突然大跳 */
 function fillDrum(exclude){
-  const R=0.42,br=BR;drumBalls=[];
+  const R=0.42,br=BR,old={};for(const b of drumBalls)old[b.n]=b;
+  const next=[];let added=0;
   for(let n=1;n<=MAXN;n++){if(exclude.includes(n))continue;
-    const a=Math.random()*Math.PI*2,d=Math.random()*(R-br);
-    drumBalls.push({n,x:0.5+Math.cos(a)*d,y:0.55+Math.abs(Math.sin(a))*d*0.6,vx:(Math.random()-.5)*.004,vy:0})}
+    if(old[n]){next.push(old[n]);continue}
+    const a=Math.random()*Math.PI*2,d=Math.random()*(R-br);added++;
+    next.push({n,x:0.5+Math.cos(a)*d,y:0.55+Math.abs(Math.sin(a))*d*0.6,vx:(Math.random()-.5)*.004,vy:0})}
+  drumBalls=next;
+  if(added){const keep=spinUntil;spinUntil=0;for(let k=0;k<260;k++)step();spinUntil=keep;for(const b of drumBalls){b.vx*=.2;b.vy*=.2}}
 }
 function step(){
   const C={x:.5,y:.5},R=.42,br=BR,now=performance.now(),spinning=now<spinUntil;
@@ -558,7 +564,9 @@ function onGame(d,replay){
   const prevRound=game?.round;game=d;{const g=gHist[d.round];if(!g||g.t<=d.t)gHist[d.round]=d}
   setRange(+d.maxn||30,+d.draw||6);TIERS=Array.isArray(d.prizes)&&d.prizes.length===4?d.prizes.map(String):DEF_TIERS;
   if(game.round!==prevRound){picks=[];editing=false;confirmClose=confirmNew=confirmEnd=confirmRestart=moreOpen=false}
-  syncDrum(!!replay);schedule();
+  /* 舊紀錄會一次湧進好幾十筆：等最後一筆到了才更新搖獎機，中間的狀態不畫，避免球在機器裡亂跳 */
+  if(replay){clearTimeout(onGame._rt);onGame._rt=setTimeout(()=>{syncDrum(true);schedule()},250)}else{clearTimeout(onGame._rt);syncDrum(false)}
+  schedule();
 }
 function onPlayer(d){if(!Array.isArray(d.picks))return;{const h=pHist[d.round]||(pHist[d.round]={}),o2=h[d.id];if(!o2||o2.t<=d.t)h[d.id]=d}const o=pmap[d.id];if(o&&o.t>d.t)return;pmap[d.id]=d;players=Object.values(pmap);schedule()}
 connect(onGame,onPlayer);
