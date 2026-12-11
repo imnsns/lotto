@@ -98,6 +98,24 @@ body.screen .rank li{padding:6px 12px}
 .tag.w{background:var(--orange);color:var(--on-orange)}
 .tag.r{background:var(--blue-soft);color:var(--blue-ink)}
 .tag.z{color:var(--muted)}
+/* 投注中名單：名字小膠囊，64 人也排得下 */
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{background:var(--surface);border-radius:99px;padding:4px 10px;font-weight:700;font-size:13px;white-space:nowrap;max-width:10em;overflow:hidden;text-overflow:ellipsis}
+.chip.me{outline:2px solid var(--blue)}
+.chip.more{background:transparent;color:var(--muted)}
+.tally{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-bottom:12px}
+.tally div{background:var(--surface);border:2px solid var(--orange);border-radius:12px;padding:6px 4px;text-align:center;display:flex;flex-direction:column;align-items:center;line-height:1.15}
+.tally span{font-size:12px;font-weight:700;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.tally b{font-size:24px;font-weight:900;color:var(--orange-ink);font-variant-numeric:tabular-nums}
+.tally small{font-size:11px;color:var(--muted)}
+.podium{background:var(--surface);border:2px solid var(--line);border-radius:14px;padding:10px 12px;margin-bottom:10px}
+.podium.top{border-color:var(--orange)}
+.podium .ph{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:8px}
+.podium .ph b{font-size:clamp(18px,2vw,28px);font-weight:900;color:var(--orange-ink)}
+.podium .ph span{font-size:clamp(14px,1.4vw,20px);font-weight:700;color:var(--muted)}
+.chips.big .chip{background:var(--bg);font-size:clamp(14px,1.5vw,22px);padding:4px 12px;max-width:12em}
+.tally.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+body.screen .tally span{font-size:clamp(12px,1.3vw,16px)}body.screen .tally b{font-size:clamp(22px,2.8vw,38px)}
 body.screen .scr{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:20px;align-items:start}
 @media (max-width:760px){body.screen .scr{grid-template-columns:minmax(0,1fr)}}
 @media (prefers-reduced-motion:reduce){.ball.new{animation:none}}
@@ -131,7 +149,7 @@ body.screen .scr{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);
       <div id="board"></div>
     </div>
   </div>
-  <div class="sub" id="ver" style="text-align:center;font-size:11px;opacity:.7">版本 12/11-v5</div>
+  <div class="sub" id="ver" style="text-align:center;font-size:11px;opacity:.7">版本 12/11-v9</div>
   <a id="modeLink" class="sub" href="#screen">大螢幕模式（投影用）→</a>
 </div>
 
@@ -278,7 +296,7 @@ function quickPick(){const a=[...Array(MAXN)].map((_,i)=>i+1);for(let i=a.length
 
 const gHist={},pHist={};
 let game=null,players=[],pmap={},busy=false,confirmClose=false,confirmNew=false,confirmEnd=false,confirmRestart=false,moreOpen=false;
-let nameErr=false,picks=[],editing=false,localTicket=null,writeFailed=false;
+let boardAll=false,nameErr=false,picks=[],editing=false,localTicket=null,writeFailed=false;
 let qMax=-1,shown=0,curRound=null,queue=[],animating=false,newestShown=-1;
 
 function judge(p,balls){
@@ -432,12 +450,32 @@ function renderBoard(){
   const b=revealed();
   const rows=players.filter(p=>p.round===game.round&&Array.isArray(p.picks)).map(p=>({...p,...judge(p.picks,b)}));
   if(!rows.length){el.innerHTML=`<section class="board"><h3>得獎名單</h3><div class="note">還沒有人投注。</div></section>`;return}
-  if(!b.length){el.innerHTML=`<section class="board"><h3>已投注 ${rows.length} 人</h3><ol class="rank">${rows.slice().sort((a,c)=>(a.t||0)-(c.t||0)).map(p=>`<li class="${p.id===uid?"me":""}"><span class="nm">${esc(p.name||"玩家")}</span><span class="tag z">已投注</span></li>`).join("")}</ol></section>`;return}
+  if(!b.length){
+    /* 最新投注的排前面；大螢幕依剩餘高度只顯示放得下的人數，其餘顯示「另外 N 人」，畫面不會超出 */
+    const list=rows.slice().sort((a,c)=>(c.t||0)-(a.t||0));let shownN=list.length;
+    if(isScreen()){const w=($("#side").clientWidth||360),perRow=Math.max(2,Math.floor(w/96)),rowsFit=Math.max(2,Math.floor((innerHeight-(isHost?340:270))/34));
+      if(list.length>perRow*rowsFit)shownN=perRow*rowsFit-1}
+    el.innerHTML=`<section class="board"><h3>已投注 ${rows.length} 人</h3><div class="chips">${list.slice(0,shownN).map(p=>`<span class="chip ${p.id===uid?"me":""}">${esc(p.name||"玩家")}</span>`).join("")}${shownN<list.length?`<span class="chip more">…另外 ${list.length-shownN} 人</span>`:""}</div></section>`;return}
   rows.sort((a,c)=>(a.t??99)-(c.t??99)||c.m-a.m);
-  const done=b.length===DRAW,wins=rows.filter(p=>p.t!=null).length,max=isScreen()?Math.max(5,Math.min(14,Math.floor((innerHeight-(isHost?240:170))/40))):10;
-  let list=rows.slice(0,max);const mi=rows.findIndex(p=>p.id===uid);if(mi>=max)list.push(rows[mi]);
-  el.innerHTML=`<section class="board"><h3>${done?`得獎名單・${wins} 人中獎`:game.phase==="ended"?"本局提前結束・對中最多":"目前對中最多"}</h3><ol class="rank">${list.map(p=>`<li class="${p.id===uid?"me":""}"><span class="nm">${esc(p.name||"玩家")}</span>${
-    p.t!=null?`<span class="tag w">${TIERS[p.t]}</span>`:p.m?`<span class="tag r">中 ${p.m} 個</span>`:`<span class="tag z">—</span>`}</li>`).join("")}</ol></section>`;
+  const done=b.length===DRAW,wins=rows.filter(p=>p.t!=null).length,max=isScreen()?Math.max(4,Math.min(14,Math.floor((innerHeight-(isHost?240:170)-(b.length===DRAW?90:0))/40))):10;
+  /* 開完獎：各獎項中獎人數統計 */
+  const sum=b.length===DRAW&&game.phase!=="ended"?`<div class="tally">${[0,1,2,3,4].map(t=>`<div><span>${esc(TIERS[t])}</span><b>${rows.filter(p=>p.t===t).length}</b><small>人</small></div>`).join("")}</div>`:"";
+  /* 大螢幕開完獎：頭獎、貳獎（以及很少見的槓龜獎）列出名字，參獎、普獎只列人數 */
+  if(isScreen()&&done&&game.phase!=="ended"){
+    const who=t=>rows.filter(p=>p.t===t);
+    const named=t=>{const ps=who(t);return `<div class="podium${t===0?" top":""}"><div class="ph"><b>${esc(TIERS[t])}</b><span>${ps.length} 人</span></div>${ps.length?`<div class="chips big">${ps.map(p=>`<span class="chip">${esc(p.name||"玩家")}</span>`).join("")}</div>`:`<div class="sub">本局沒有人中${esc(TIERS[t])}</div>`}</div>`};
+    const cnt=t=>`<div><span>${esc(TIERS[t])}</span><b>${who(t).length}</b><small>人</small></div>`;
+    const zero=who(4);
+    el.innerHTML=`<section class="board"><h3>得獎結果・${wins} 人中獎</h3>${named(0)}${named(1)}
+      <div class="tally three">${cnt(2)}${cnt(3)}${cnt(4)}</div>
+      ${zero.length?`<div class="sub" style="margin-top:6px">${esc(TIERS[4])}：<b style="color:var(--ink)">${zero.map(p=>esc(p.name||"玩家")).join("、")}</b></div>`:""}</section>`;
+    return}
+  /* 手機可展開看全部人的結果；大螢幕維持只顯示放得下的前幾名 */
+  const canAll=!isScreen()&&rows.length>max,all=canAll&&boardAll;
+  let list=all?rows:rows.slice(0,max);const mi=rows.findIndex(p=>p.id===uid);if(!all&&mi>=max)list.push(rows[mi]);
+  el.innerHTML=`<section class="board">${sum}<h3>${done?`得獎名單・${wins} 人中獎`:game.phase==="ended"?"本局提前結束・對中最多":"目前對中最多"}</h3><ol class="rank">${list.map(p=>`<li class="${p.id===uid?"me":""}"><span class="nm">${esc(p.name||"玩家")}</span>${
+    p.t!=null?`<span class="tag w">${TIERS[p.t]}</span>`:p.m?`<span class="tag r">中 ${p.m} 個</span>`:`<span class="tag z">—</span>`}</li>`).join("")}</ol>${canAll?`<button class="btn-ghost" id="boardAll" style="width:100%;margin-top:8px">${all?"收起，只看前 "+max+" 名":`看完整名單（全部 ${rows.length} 人）`}</button>`:""}</section>`;
+  $("#boardAll")?.addEventListener("click",()=>{boardAll=!boardAll;renderBoard();if(!boardAll)$("#board").scrollIntoView({block:"start",behavior:"smooth"})});
 }
 function renderHost(){
   const h=$("#host");h.hidden=!isHost;if(!isHost)return;
@@ -567,7 +605,7 @@ function onGame(d,replay){
   if(!Array.isArray(d.balls)||typeof d.phase!=="string")return;if(game&&(d.t<game.t||(d.t===game.t&&d.round===game.round&&d.phase===game.phase&&d.balls.length===game.balls.length)))return;
   const prevRound=game?.round;game=d;{const g=gHist[d.round];if(!g||g.t<=d.t)gHist[d.round]=d}
   setRange(+d.maxn||30,+d.draw||6);TIERS=normTiers(d.prizes);
-  if(game.round!==prevRound){picks=[];editing=false;confirmClose=confirmNew=confirmEnd=confirmRestart=moreOpen=false}
+  if(game.round!==prevRound){boardAll=false;picks=[];editing=false;confirmClose=confirmNew=confirmEnd=confirmRestart=moreOpen=false}
   /* 舊紀錄會一次湧進好幾十筆：等最後一筆到了才更新搖獎機，中間的狀態不畫，避免球在機器裡亂跳 */
   if(replay){clearTimeout(onGame._rt);onGame._rt=setTimeout(()=>{syncDrum(true);schedule()},250)}else{clearTimeout(onGame._rt);syncDrum(false)}
   schedule();
