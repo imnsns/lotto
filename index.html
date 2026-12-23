@@ -158,7 +158,7 @@ body.screen .scr{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);
       <div id="board"></div>
     </div>
   </div>
-  <div class="sub" id="ver" style="text-align:center;font-size:11px;opacity:.7">版本 12/23-v15</div>
+  <div class="sub" id="ver" style="text-align:center;font-size:11px;opacity:.7">版本 12/23-v18</div>
   <div class="sub" id="net" style="text-align:center;font-size:11px;opacity:.7">同步伺服器連線中…</div>
   <a id="modeLink" class="sub" href="#screen">大螢幕模式（投影用）→</a>
 </div>
@@ -408,7 +408,7 @@ function frame(){
 }
 
 function syncDrum(instant){
-  if(!game){drumBalls.length||fillDrum([]);return}
+  if(!game){curRound=null;shown=0;qMax=-1;queue=[];newestShown=-1;fillDrum([]);return}
   if(game.round!==curRound){curRound=game.round;shown=(game.balls||[]).length;qMax=shown-1;queue=[];newestShown=-1;fillDrum(game.balls||[]);return}
   const balls=game.balls||[];
   if(balls.length<shown||(instant&&balls.length>shown+queue.length)){shown=balls.length;qMax=shown-1;queue=[];newestShown=-1;fillDrum(balls);return}
@@ -527,17 +527,19 @@ function renderBoard(){
 function renderHost(){
   const h=$("#host");h.hidden=!isHost;if(!isHost)return;
   const ph=game?.phase,n=(game?.balls||[]).length,bet=players.filter(p=>game&&p.round===game.round&&Array.isArray(p.picks)).length;
-  let html=`<span class="lbl">主持人</span>`;
+  /* 主持人列標出目前狀態，避免誤以為「沒有開放投注」 */
+  const stTxt=!game?"・待機中（參加者還不能投注）":ph==="betting"?`・投注開放中（${bet} 人已投注）`:ph==="drawing"?"・開獎中":ph==="ended"?"・本局已結束":"・本局開獎完畢";
+  let html=`<span class="lbl">主持人${stTxt}</span>`;
   if(!game)html+=`<button class="btn-main" id="hOpen">開放投注</button>`;
   else if(ph==="betting")html+=confirmClose?`<span class="lbl">截止後不能再改號碼（${bet} 人已投注）</span><button class="btn-main" id="hClose2">確定截止</button><button class="btn-ghost" id="hCancel">取消</button>`
     :`<button class="btn-main" id="hClose" ${busy?"disabled":""}>截止投注，開始開獎</button>`;
   else if(ph==="drawing")html+=`<button class="btn-main" id="hDraw" ${busy||animating?"disabled":""}>${n===DRAW-1?"開出最後一顆":`開出第 ${n+1} 顆球`}</button>`;
-  else html+=confirmNew?`<span class="lbl">開新一局會清掉本局結果</span><button class="btn-main" id="hNew2">確定新的一局</button><button class="btn-ghost" id="hCancel">取消</button>`
-    :`<button class="btn-main" id="hNew" ${busy||animating?"disabled":""}>新的一局</button>`;
+  else html+=confirmNew?`<span class="lbl">回到待機？畫面會清空，下載過結果再按</span><button class="btn-main" id="hNew2">確定回到待機</button><button class="btn-ghost" id="hCancel">取消</button>`
+    :`<button class="btn-main" id="hNew" ${busy||animating?"disabled":""}>回到待機（準備新的一局）</button>`;
   if(game&&(ph==="betting"||ph==="drawing")){
-    if(confirmRestart)html=`<span class="lbl">重開新的一局？本局的投注和開出的球都會清掉</span><button class="btn-main" id="hRe2">確定重開</button><button class="btn-ghost" id="hCancel">取消</button>`;
+    if(confirmRestart)html=`<span class="lbl">取消本局、回到待機？本局的投注和開出的球都會清掉</span><button class="btn-main" id="hRe2">確定回到待機</button><button class="btn-ghost" id="hCancel">取消</button>`;
     else if(confirmEnd)html=`<span class="lbl">提前結束本局？剩下的球不開，這局不發獎</span><button class="btn-main" id="hEnd2">確定結束</button><button class="btn-ghost" id="hCancel">取消</button>`;
-    else html+=moreOpen?`<button class="btn-ghost" id="hEnd">提前結束本局</button><button class="btn-ghost" id="hRe">直接開新的一局</button>`:`<button class="btn-ghost" id="hMore" aria-label="更多主持人選項" title="更多">⋯</button>`;
+    else html+=moreOpen?`<button class="btn-ghost" id="hEnd">提前結束本局</button><button class="btn-ghost" id="hRe">取消本局，回到待機</button>`:`<button class="btn-ghost" id="hMore" aria-label="更多主持人選項" title="更多">⋯</button>`;
   }
   if(!confirmEnd&&!confirmClose&&!confirmNew&&!confirmRestart){
     if(finishedRounds().length)html+=`<button class="btn-ghost" id="hCsv" title="下載這一局所有玩家的結果（Excel 可開）">下載本局結果</button>`;
@@ -546,11 +548,11 @@ function renderHost(){
   h.querySelector("#hCsv")?.addEventListener("click",downloadCsv);
   h.querySelector("#hCfg")?.addEventListener("click",()=>{$("#settings").innerHTML?closeCfg():openCfg()});
   on2("#hMore",()=>{moreOpen=true;renderHost()});on2("#hEnd",()=>{confirmEnd=true;renderHost()});
-  on2("#hRe",()=>{confirmRestart=true;renderHost()});on2("#hRe2",()=>{confirmRestart=moreOpen=false;openRound()});
+  on2("#hRe",()=>{confirmRestart=true;renderHost()});on2("#hRe2",()=>{confirmRestart=moreOpen=false;goIdle()});
   on2("#hEnd2",()=>{confirmEnd=moreOpen=false;writeGame({...game,phase:"ended"})});
   function on2(id,f){h.querySelector(id)?.addEventListener("click",f)}
   const on=(id,f)=>h.querySelector(id)?.addEventListener("click",f);
-  on("#hOpen",openRound);on("#hNew2",()=>{confirmNew=false;openRound()});on("#hNew",()=>{confirmNew=true;renderHost()});
+  on("#hOpen",openRound);on("#hNew2",()=>{confirmNew=false;goIdle()});on("#hNew",()=>{confirmNew=true;renderHost()});
   on("#hClose",()=>{confirmClose=true;renderHost()});on("#hClose2",()=>{confirmClose=false;writeGame({...game,phase:"drawing"})});
   on("#hCancel",()=>{confirmClose=confirmNew=confirmEnd=confirmRestart=moreOpen=false;renderHost()});on("#hDraw",drawBall1);
 }
@@ -601,7 +603,7 @@ async function showResultImage(tk,balls,r){
 
 /* ---------- 主持人下載結果（CSV，Excel 可直接開） ---------- */
 /* 只下載目前這一局（現場只玩一局，避免混到測試的局） */
-function finishedRounds(){return (game?[gHist[game.round]||game]:[]).filter(g=>g.phase==="done"&&Array.isArray(g.balls)&&g.balls.length).sort((a,b)=>(a.startedAt||0)-(b.startedAt||0))}
+function finishedRounds(){const last=Object.values(gHist).filter(g=>g.phase==="done").sort((a,b)=>(b.startedAt||0)-(a.startedAt||0))[0];return (game?[gHist[game.round]||game]:last?[last]:[]).filter(g=>g.phase==="done"&&Array.isArray(g.balls)&&g.balls.length).sort((a,b)=>(a.startedAt||0)-(b.startedAt||0))}
 function downloadCsv(){
   const rounds=finishedRounds();if(!rounds.length)return;
   const q=v=>{v=String(v??"");return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
@@ -638,10 +640,11 @@ function downloadCsv(){
 /* ---------- actions ---------- */
 async function writeGame(next){
   if(busy)return;busy=true;renderHost();
-  next={...next,t:Math.max(Date.now(),(game?.t||0)+1)};
+  next={...next,t:Math.max(Date.now(),lastT+1)};
   if(await pub(TOPIC,next))onGame(next);else{const n=mqClients.filter(c=>c.connected).length;showMsg(n?"沒送出去，網路不穩，請再按一次。":"沒送出去：這支手機目前連不上任何同步伺服器（看頁面最下方的狀態）。請換網路（Wi-Fi／行動網路互換）後重新整理再試。",true)}
   busy=false;renderHost();
 }
+function goIdle(){closeCfg();writeGame({round:"idle"+Date.now(),phase:"idle",balls:[]})}
 function openRound(){closeCfg();writeGame({round:"r"+Date.now(),phase:"betting",balls:[],startedAt:Date.now(),title:cfg.title,sub:cfg.sub,maxn:cfg.maxn,draw:cfg.draw,prizes:cfg.prizes,amounts:cfg.amounts||[0,0,0,0,0]})}
 function drawBall1(){const b=game.balls||[];if(b.length>=DRAW||animating)return;
   const left=[...Array(MAXN)].map((_,i)=>i+1).filter(n=>!b.includes(n));
@@ -663,8 +666,15 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change",readColors)
 new MutationObserver(readColors).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
 addEventListener("hashchange",()=>location.reload());
 let rq=0;function schedule(){if(!rq)rq=requestAnimationFrame(()=>{rq=0;renderAll()})}
+let lastT=0,lastKey="";
 function onGame(d,replay){
-  if(!Array.isArray(d.balls)||typeof d.phase!=="string")return;if(game&&(d.t<game.t||(d.t===game.t&&d.round===game.round&&d.phase===game.phase&&d.balls.length===game.balls.length)))return;
+  if(!Array.isArray(d.balls)||typeof d.phase!=="string")return;
+  const key=d.round+"|"+d.phase+"|"+d.balls.length;if(d.t<lastT||(d.t===lastT&&key===lastKey))return;lastT=d.t;lastKey=key;
+  /* 「待機」或超過 1 小時的舊局（例如之前測試留下的）：大家都回到「等主持人開放投注」，不能投注 */
+  const stale=d.phase!=="idle"&&Date.now()-d.t>1*3600e3; /* 以「主持人最後一次操作」起算 1 小時 */
+  if(d.phase==="idle"||stale){if(d.phase!=="idle"){const g=gHist[d.round];if(!g||g.t<=d.t)gHist[d.round]=d}
+    game=null;boardAll=false;picks=[];editing=false;confirmClose=confirmNew=confirmEnd=confirmRestart=moreOpen=false;
+    clearTimeout(onGame._rt);queue=[];popBall=null;syncDrum(true);schedule();return}
   const prevRound=game?.round;game=d;{const g=gHist[d.round];if(!g||g.t<=d.t)gHist[d.round]=d}
   setRange(+d.maxn||30,+d.draw||6);TIERS=normTiers(d.prizes);
   if(game.round!==prevRound){boardAll=false;picks=[];editing=false;confirmClose=confirmNew=confirmEnd=confirmRestart=moreOpen=false}
