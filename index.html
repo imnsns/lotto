@@ -92,30 +92,35 @@ body.screen .rank li{padding:6px 12px}
 .board h3{margin:0 0 8px;font-size:14px;letter-spacing:.04em;color:var(--muted)}
 .rank{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
 .rank li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;background:var(--surface);border-radius:10px;padding:8px 12px;font-variant-numeric:tabular-nums}
-.rank li.me{outline:2px solid var(--blue)}
+.rank li.me{outline:3px solid var(--pick)}
+/* 公司顏色：聯亞＝橘框、聯揚＝藍框 */
+.rank li.co-a{box-shadow:inset 4px 0 0 var(--orange)}.rank li.co-b{box-shadow:inset 4px 0 0 var(--blue)}
 .rank .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700}
 .tag{font-size:12px;font-weight:700;padding:2px 8px;border-radius:99px;white-space:nowrap}
-.tag.w{background:var(--orange);color:var(--on-orange)}
+.tag.w{background:var(--pick);color:var(--on-pick)}
 .tag.r{background:var(--blue-soft);color:var(--blue-ink)}
 .tag.z{color:var(--muted)}
 /* 投注中名單：名字小膠囊，64 人也排得下 */
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chip{background:var(--surface);border-radius:99px;padding:4px 10px;font-weight:700;font-size:13px;white-space:nowrap;max-width:10em;overflow:hidden;text-overflow:ellipsis}
-.chip.me{outline:2px solid var(--blue)}
+.chip.me{outline:3px solid var(--pick);outline-offset:1px}
+.chip.co-a{box-shadow:inset 0 0 0 2px var(--orange)}.chip.co-b{box-shadow:inset 0 0 0 2px var(--blue)}
+.coLegend{display:flex;gap:12px;font-size:12px;color:var(--muted);font-weight:700;margin:-4px 0 8px}.coLegend i{display:inline-block;width:12px;height:12px;border-radius:4px;margin-right:4px;vertical-align:-1px}
+body.screen .coLegend{font-size:clamp(12px,1.1vw,16px)}
 .chip.more{background:transparent;color:var(--muted)}
 .coSel{display:flex;align-items:center;gap:8px}
 .coSel span{font-size:14px;font-weight:700;color:var(--muted);margin-right:4px}
 .coSel button{flex:1;background:var(--bg);color:var(--ink);border:2px solid var(--line);padding:9px 10px}
 .coSel button.on{background:var(--pick);color:var(--on-pick);border-color:var(--pick)}
 .tally{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-bottom:12px}
-.tally div{background:var(--surface);border:2px solid var(--orange);border-radius:12px;padding:6px 4px;text-align:center;display:flex;flex-direction:column;align-items:center;line-height:1.15}
+.tally div{background:var(--surface);border:2px solid var(--line);border-radius:12px;padding:6px 4px;text-align:center;display:flex;flex-direction:column;align-items:center;line-height:1.15}
 .tally span{font-size:12px;font-weight:700;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
-.tally b{font-size:24px;font-weight:900;color:var(--orange-ink);font-variant-numeric:tabular-nums}
+.tally b{font-size:24px;font-weight:900;color:var(--ink);font-variant-numeric:tabular-nums}
 .tally small{font-size:11px;color:var(--muted)}
 .podium{background:var(--surface);border:2px solid var(--line);border-radius:14px;padding:10px 12px;margin-bottom:10px}
-.podium.top{border-color:var(--orange)}
+.podium.top{border-color:var(--pick)}
 .podium .ph{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:8px}
-.podium .ph b{font-size:clamp(18px,2vw,28px);font-weight:900;color:var(--orange-ink)}
+.podium .ph b{font-size:clamp(18px,2vw,28px);font-weight:900;color:var(--ink)}
 .podium .ph span{font-size:clamp(14px,1.4vw,20px);font-weight:700;color:var(--muted)}
 .chips.big .chip{background:var(--bg);font-size:clamp(14px,1.5vw,22px);padding:4px 12px;max-width:12em}
 .tally.three{grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -153,7 +158,7 @@ body.screen .scr{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);
       <div id="board"></div>
     </div>
   </div>
-  <div class="sub" id="ver" style="text-align:center;font-size:11px;opacity:.7">版本 12/23-v10</div>
+  <div class="sub" id="ver" style="text-align:center;font-size:11px;opacity:.7">版本 12/23-v13</div>
   <a id="modeLink" class="sub" href="#screen">大螢幕模式（投影用）→</a>
 </div>
 
@@ -213,7 +218,11 @@ const RANGES=[20,25,30,35,38,42,49];
 function loadCfg(key,def){try{const c=JSON.parse(store.get(key)||"null");return c&&typeof c==="object"?{...def,...c}:{...def}}catch(e){return {...def}}}
 function applyHeader(title,sub){$("#brand").textContent=title;$("#subt").textContent=sub;$("#subt").hidden=!sub;document.title=title}
 function closeCfg(){$("#settings").innerHTML=""}
-cfg=loadCfg(CFG_KEY,{title:"樂透開獎",sub:"",maxn:20,draw:10,prizes:DEF_TIERS});
+/* 預設獎金（每人）：頭、貳、參、普、槓龜（12/23 決定） */
+const DEF_AMTS=[10000,5000,3000,2000,10000];
+cfg=loadCfg(CFG_KEY,{title:"樂透開獎",sub:"",maxn:20,draw:10,prizes:DEF_TIERS,amounts:DEF_AMTS});
+/* 這台裝置之前存過設定的話，也一次性把貳獎改成 5,000（其他獎項保留原本填的金額），之後在設定裡改了就照新的 */
+if(cfg.amtV!==2){cfg={...cfg,amounts:DEF_AMTS.slice(),amtV:2};store.set(CFG_KEY,JSON.stringify(cfg))}
 function setRange(n,d){MAXN=RANGES.includes(n)?n:30;DRAW=DRAWS.includes(d)?d:6;BR=MAXN<=20?0.07:MAXN<=30?0.058:MAXN<=38?0.052:0.045}
 function hdr(){const t=game?.title||(isHost?cfg.title:"樂透開獎"),s0=game?(game.sub||""):(isHost?cfg.sub:"");
   applyHeader(t,(s0?s0+"・":"")+`${MAXN} 選 6・開 ${DRAW} 顆・中 3 個以上有獎・全沒中也有獎`)}
@@ -232,7 +241,7 @@ function openCfg(){
   $("#cClose").addEventListener("click",closeCfg);
   $("#cfgf").addEventListener("submit",e=>{e.preventDefault();
     cfg={title:$("#cTitle").value.trim()||"樂透開獎",sub:$("#cSub").value.trim(),maxn:+$("#cMax").value,draw:+$("#cDraw").value,
-      prizes:[0,1,2,3,4].map(i=>$("#cP"+i).value.trim()||DEF_TIERS[i]),amounts:[0,1,2,3,4].map(i=>Math.max(0,Math.round(+$("#cA"+i).value||0)))};
+      prizes:[0,1,2,3,4].map(i=>$("#cP"+i).value.trim()||DEF_TIERS[i]),amounts:[0,1,2,3,4].map(i=>Math.max(0,Math.round(+$("#cA"+i).value||0))),amtV:2};
     store.set(CFG_KEY,JSON.stringify(cfg));
     if(!game){$("#cInfo").innerHTML=`<b>已儲存</b>，按「開放投注」後套用。`;setRange(cfg.maxn,cfg.draw);fillDrum([]);hdr();renderAll();return}
     const bet=players.filter(p=>p.round===game.round&&Array.isArray(p.picks)).length;
@@ -301,7 +310,7 @@ function quickPick(){const a=[...Array(MAXN)].map((_,i)=>i+1);for(let i=a.length
 
 const gHist={},pHist={};
 let game=null,players=[],pmap={},busy=false,confirmClose=false,confirmNew=false,confirmEnd=false,confirmRestart=false,moreOpen=false;
-const COS=["聯亞","聯揚"];let coSel=store.get("partylotto:co")||"",coErr=false;
+const COS=["聯亞","聯揚"];const coCls=p=>p&&p.co==="聯亞"?"co-a":p&&p.co==="聯揚"?"co-b":"";const coLegend=`<div class="coLegend"><span><i style="box-shadow:inset 0 0 0 2px var(--orange)"></i>聯亞</span><span><i style="box-shadow:inset 0 0 0 2px var(--blue)"></i>聯揚</span></div>`;let coSel=store.get("partylotto:co")||"",coErr=false;
 let boardAll=false,nameErr=false,picks=[],editing=false,localTicket=null,writeFailed=false;
 let qMax=-1,shown=0,curRound=null,queue=[],animating=false,newestShown=-1;
 
@@ -465,7 +474,7 @@ function renderBoard(){
     const list=rows.slice().sort((a,c)=>(c.t||0)-(a.t||0));let shownN=list.length;
     if(isScreen()){const w=($("#side").clientWidth||360),perRow=Math.max(2,Math.floor(w/96)),rowsFit=Math.max(2,Math.floor((innerHeight-(isHost?340:270))/34));
       if(list.length>perRow*rowsFit)shownN=perRow*rowsFit-1}
-    el.innerHTML=`<section class="board"><h3>已投注 ${rows.length} 人</h3><div class="chips">${list.slice(0,shownN).map(p=>`<span class="chip ${p.id===uid?"me":""}">${esc(p.name||"玩家")}</span>`).join("")}${shownN<list.length?`<span class="chip more">…另外 ${list.length-shownN} 人</span>`:""}</div></section>`;return}
+    el.innerHTML=`<section class="board"><h3>已投注 ${rows.length} 人</h3>${coLegend}<div class="chips">${list.slice(0,shownN).map(p=>`<span class="chip ${coCls(p)} ${p.id===uid?"me":""}">${esc(p.name||"玩家")}</span>`).join("")}${shownN<list.length?`<span class="chip more">…另外 ${list.length-shownN} 人</span>`:""}</div></section>`;return}
   rows.sort((a,c)=>(a.t??99)-(c.t??99)||c.m-a.m);
   const done=b.length===DRAW,wins=rows.filter(p=>p.t!=null).length,max=isScreen()?Math.max(4,Math.min(14,Math.floor((innerHeight-(isHost?240:170)-(b.length===DRAW?90:0))/40))):10;
   /* 開完獎：各獎項中獎人數統計 */
@@ -473,17 +482,17 @@ function renderBoard(){
   /* 大螢幕開完獎：頭獎、貳獎（以及很少見的槓龜獎）列出名字，參獎、普獎只列人數 */
   if(isScreen()&&done&&game.phase!=="ended"){
     const who=t=>rows.filter(p=>p.t===t);
-    const named=t=>{const ps=who(t);return `<div class="podium${t===0?" top":""}"><div class="ph"><b>${esc(TIERS[t])}</b><span>${ps.length} 人</span></div>${ps.length?`<div class="chips big">${ps.map(p=>`<span class="chip">${esc(p.name||"玩家")}</span>`).join("")}</div>`:`<div class="sub">本局沒有人中${esc(TIERS[t])}</div>`}</div>`};
+    const named=t=>{const ps=who(t);return `<div class="podium${t===0?" top":""}"><div class="ph"><b>${esc(TIERS[t])}</b><span>${ps.length} 人</span></div>${ps.length?`<div class="chips big">${ps.map(p=>`<span class="chip ${coCls(p)}">${esc(p.name||"玩家")}</span>`).join("")}</div>`:`<div class="sub">本局沒有人中${esc(TIERS[t])}</div>`}</div>`};
     const cnt=t=>`<div><span>${esc(TIERS[t])}</span><b>${who(t).length}</b><small>人</small></div>`;
     const zero=who(4);
-    el.innerHTML=`<section class="board"><h3>得獎結果・${wins} 人中獎</h3>${named(0)}${named(1)}
+    el.innerHTML=`<section class="board"><h3>得獎結果・${wins} 人中獎</h3>${coLegend}${named(0)}${named(1)}
       <div class="tally three">${cnt(2)}${cnt(3)}${cnt(4)}</div>
       ${zero.length?`<div class="sub" style="margin-top:6px">${esc(TIERS[4])}：<b style="color:var(--ink)">${zero.map(p=>esc(p.name||"玩家")).join("、")}</b></div>`:""}</section>`;
     return}
   /* 手機可展開看全部人的結果；大螢幕維持只顯示放得下的前幾名 */
   const canAll=!isScreen()&&rows.length>max,all=canAll&&boardAll;
   let list=all?rows:rows.slice(0,max);const mi=rows.findIndex(p=>p.id===uid);if(!all&&mi>=max)list.push(rows[mi]);
-  el.innerHTML=`<section class="board">${sum}<h3>${done?`得獎名單・${wins} 人中獎`:game.phase==="ended"?"本局提前結束・對中最多":"目前對中最多"}</h3><ol class="rank">${list.map(p=>`<li class="${p.id===uid?"me":""}"><span class="nm">${esc(p.name||"玩家")}</span>${
+  el.innerHTML=`<section class="board">${sum}<h3>${done?`得獎名單・${wins} 人中獎`:game.phase==="ended"?"本局提前結束・對中最多":"目前對中最多"}</h3>${coLegend}<ol class="rank">${list.map(p=>`<li class="${coCls(p)} ${p.id===uid?"me":""}"><span class="nm">${esc(p.name||"玩家")}</span>${
     p.t!=null?`<span class="tag w">${TIERS[p.t]}</span>`:p.m?`<span class="tag r">中 ${p.m} 個</span>`:`<span class="tag z">—</span>`}</li>`).join("")}</ol>${canAll?`<button class="btn-ghost" id="boardAll" style="width:100%;margin-top:8px">${all?"收起，只看前 "+max+" 名":`看完整名單（全部 ${rows.length} 人）`}</button>`:""}</section>`;
   $("#boardAll")?.addEventListener("click",()=>{boardAll=!boardAll;renderBoard();if(!boardAll)$("#board").scrollIntoView({block:"start",behavior:"smooth"})});
 }
