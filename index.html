@@ -158,7 +158,8 @@ body.screen .scr{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);
       <div id="board"></div>
     </div>
   </div>
-  <div class="sub" id="ver" style="text-align:center;font-size:11px;opacity:.7">版本 12/23-v14</div>
+  <div class="sub" id="ver" style="text-align:center;font-size:11px;opacity:.7">版本 12/23-v15</div>
+  <div class="sub" id="net" style="text-align:center;font-size:11px;opacity:.7">同步伺服器連線中…</div>
   <a id="modeLink" class="sub" href="#screen">大螢幕模式（投影用）→</a>
 </div>
 
@@ -169,8 +170,21 @@ const TOPIC="game",TP="player";
    同時連兩家公開伺服器（EMQX、HiveMQ），送出時兩邊都送、收到時自動去重，其中一家掛了另一家照常運作。
    遊戲狀態和每位玩家的投注都用「保留訊息」(retain) 存在伺服器上，後來才打開頁面的人一連上就會收到最新狀態。 */
 const MQ_BASE="wto-partylotto/h4n9c2x6";
-const BROKERS=["wss://broker.emqx.io:8084/mqtt","wss://broker.hivemq.com:8884/mqtt"];
+/* 第三家走一般網頁的 443 連線埠：有些電信、公司 Wi-Fi 會擋 8084/8884 這類特殊連線埠，443 幾乎不會被擋 */
+const BROKERS=["wss://broker.emqx.io:8084/mqtt","wss://broker.hivemq.com:8884/mqtt","wss://mqtt.eclipseprojects.io:443/mqtt"];
+const BROKER_NAMES=["EMQX","HiveMQ","Eclipse"];
 const MQTT_URL="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.esm.js";
+const MQTT_UMD=["https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js","https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"];
+/* 載入連線程式：先用新式載入，不行就改用一般 <script>，再不行換另一個下載來源 */
+function loadMqtt(){return import(MQTT_URL).then(m=>m.default||m).catch(()=>new Promise((res,rej)=>{let i=0;const next=()=>{if(window.mqtt)return res(window.mqtt);if(i>=MQTT_UMD.length)return rej(new Error("mqtt load failed"));
+  const sc=document.createElement("script");sc.src=MQTT_UMD[i++];sc.onload=()=>window.mqtt?res(window.mqtt):next();sc.onerror=next;document.head.appendChild(sc)};next()}))}
+let mqLoadErr=false;
+/* 頁面最下方顯示每台同步伺服器的連線狀態，方便現場排查 */
+function showNet(){const el=document.querySelector("#net");if(!el)return;
+  if(demo){el.textContent="單機模式（不連線）";return}
+  if(mqLoadErr){el.textContent="同步：連線程式下載失敗，請換網路後重新整理";return}
+  const n=mqClients.filter(c=>c.connected).length;
+  el.textContent=`同步伺服器 ${n}/${BROKERS.length}：`+BROKERS.map((_,i)=>BROKER_NAMES[i]+(mqClients[i]&&mqClients[i].connected?" ✓":" ✗")).join("・")}
 let isHost=location.hash==="#host",demo=false,es=null,mqClients=[];
 const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
 const uid=(()=>{let id=store.get("party:id");if(!id){id="p"+Math.random().toString(36).slice(2,12);store.set("party:id",id)}return id})();
@@ -191,9 +205,9 @@ function connect(onGame,onPlayer){
   let opened=false;
   const t=setTimeout(()=>{if(!opened)offerDemo()},9000);
   setTimeout(()=>{if(!opened&&!demo)showMsg("連線中…")},1500); /* 一般 1～2 秒內就連上：不先顯示提示，畫面就不會往上跳 */
-  const upd=()=>{if(demo)return;const any=mqClients.some(c=>c.connected);
+  const upd=()=>{showNet();if(demo)return;const any=mqClients.some(c=>c.connected);
     if(any){if(!opened){opened=true;clearTimeout(t)}showMsg("")}else if(opened)showMsg("連線中斷，正在自動重新連線…",true)};
-  import(MQTT_URL).then(m=>{const mqtt=m.default||m;
+  loadMqtt().then(mqtt=>{
     for(const url of BROKERS){
       const c=mqtt.connect(url,{clientId:"wtolotto_"+uid+"_"+Math.random().toString(36).slice(2,6),clean:true,reconnectPeriod:2500,connectTimeout:8000,keepalive:30});
       mqClients.push(c);
@@ -207,7 +221,8 @@ function connect(onGame,onPlayer){
         if(topic===MQ_BASE+"/game")onGame(d,replay);else if(typeof d.id==="string"&&Array.isArray(d.picks))onPlayer(d);
       });
     }
-  }).catch(()=>{});
+    showNet();
+  }).catch(()=>{mqLoadErr=true;showNet()});
 }
 /* 預覽視窗等沙盒環境會擋表單送出：改由程式觸發，所有環境都能用 */
 document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest('button[type="submit"]');
@@ -624,7 +639,7 @@ function downloadCsv(){
 async function writeGame(next){
   if(busy)return;busy=true;renderHost();
   next={...next,t:Math.max(Date.now(),(game?.t||0)+1)};
-  if(await pub(TOPIC,next))onGame(next);else showMsg("沒送出去，網路不穩，請再按一次。",true);
+  if(await pub(TOPIC,next))onGame(next);else{const n=mqClients.filter(c=>c.connected).length;showMsg(n?"沒送出去，網路不穩，請再按一次。":"沒送出去：這支手機目前連不上任何同步伺服器（看頁面最下方的狀態）。請換網路（Wi-Fi／行動網路互換）後重新整理再試。",true)}
   busy=false;renderHost();
 }
 function openRound(){closeCfg();writeGame({round:"r"+Date.now(),phase:"betting",balls:[],startedAt:Date.now(),title:cfg.title,sub:cfg.sub,maxn:cfg.maxn,draw:cfg.draw,prizes:cfg.prizes,amounts:cfg.amounts||[0,0,0,0,0]})}
