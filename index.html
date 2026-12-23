@@ -103,6 +103,10 @@ body.screen .rank li{padding:6px 12px}
 .chip{background:var(--surface);border-radius:99px;padding:4px 10px;font-weight:700;font-size:13px;white-space:nowrap;max-width:10em;overflow:hidden;text-overflow:ellipsis}
 .chip.me{outline:2px solid var(--blue)}
 .chip.more{background:transparent;color:var(--muted)}
+.coSel{display:flex;align-items:center;gap:8px}
+.coSel span{font-size:14px;font-weight:700;color:var(--muted);margin-right:4px}
+.coSel button{flex:1;background:var(--bg);color:var(--ink);border:2px solid var(--line);padding:9px 10px}
+.coSel button.on{background:var(--pick);color:var(--on-pick);border-color:var(--pick)}
 .tally{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-bottom:12px}
 .tally div{background:var(--surface);border:2px solid var(--orange);border-radius:12px;padding:6px 4px;text-align:center;display:flex;flex-direction:column;align-items:center;line-height:1.15}
 .tally span{font-size:12px;font-weight:700;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
@@ -149,7 +153,7 @@ body.screen .scr{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);
       <div id="board"></div>
     </div>
   </div>
-  <div class="sub" id="ver" style="text-align:center;font-size:11px;opacity:.7">版本 12/11-v9</div>
+  <div class="sub" id="ver" style="text-align:center;font-size:11px;opacity:.7">版本 12/23-v10</div>
   <a id="modeLink" class="sub" href="#screen">大螢幕模式（投影用）→</a>
 </div>
 
@@ -220,14 +224,15 @@ function openCfg(){
     <label>副標（可留空）<input id="cSub" maxlength="40" value="${esc(cfg.sub)}"></label>
     <label>號碼範圍<select id="cMax">${RANGES.map(n=>`<option value="${n}" ${n===cfg.maxn?"selected":""}>1–${n}${n===20?"（號碼少，中獎人數最多）":n===30?"（建議）":n===49?"（同大樂透，很難中）":""}</option>`).join("")}</select></label>
     <label>每局開出幾顆球<select id="cDraw">${DRAWS.map(n=>`<option value="${n}" ${n===cfg.draw?"selected":""}>${n} 顆${n===6?"（標準）":""}</option>`).join("")}</select></label>
-    ${lv.map((l,i)=>`<label>${l} 的獎項名稱<input id="cP${i}" maxlength="16" value="${esc(cfg.prizes[i]||DEF_TIERS[i])}"></label>`).join("")}
+    ${lv.map((l,i)=>`<div style="display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:8px"><label>${l} 的獎項名稱<input id="cP${i}" maxlength="16" value="${esc(cfg.prizes[i]||DEF_TIERS[i])}"></label><label>每人獎金（元）<input id="cA${i}" type="number" inputmode="numeric" min="0" step="1" placeholder="0" value="${(cfg.amounts||[])[i]||""}"></label></div>`).join("")}
+    <p class="sub" style="margin:0">獎金只會出現在主持人下載的結果表格，大螢幕和手機不會顯示。</p>
     <div class="sub" id="cInfo"></div>
     <div class="acts"><button class="btn-main" type="submit">儲存設定</button><button type="button" class="btn-ghost" id="cClose">關閉</button></div>
     <p class="sub" style="margin:0">設定存在這台裝置，按下一次「開放投注／新的一局」時套用到大家的畫面。</p></form>`;
   $("#cClose").addEventListener("click",closeCfg);
   $("#cfgf").addEventListener("submit",e=>{e.preventDefault();
     cfg={title:$("#cTitle").value.trim()||"樂透開獎",sub:$("#cSub").value.trim(),maxn:+$("#cMax").value,draw:+$("#cDraw").value,
-      prizes:[0,1,2,3,4].map(i=>$("#cP"+i).value.trim()||DEF_TIERS[i])};
+      prizes:[0,1,2,3,4].map(i=>$("#cP"+i).value.trim()||DEF_TIERS[i]),amounts:[0,1,2,3,4].map(i=>Math.max(0,Math.round(+$("#cA"+i).value||0)))};
     store.set(CFG_KEY,JSON.stringify(cfg));
     if(!game){$("#cInfo").innerHTML=`<b>已儲存</b>，按「開放投注」後套用。`;setRange(cfg.maxn,cfg.draw);fillDrum([]);hdr();renderAll();return}
     const bet=players.filter(p=>p.round===game.round&&Array.isArray(p.picks)).length;
@@ -296,6 +301,7 @@ function quickPick(){const a=[...Array(MAXN)].map((_,i)=>i+1);for(let i=a.length
 
 const gHist={},pHist={};
 let game=null,players=[],pmap={},busy=false,confirmClose=false,confirmNew=false,confirmEnd=false,confirmRestart=false,moreOpen=false;
+const COS=["聯亞","聯揚"];let coSel=store.get("partylotto:co")||"",coErr=false;
 let boardAll=false,nameErr=false,picks=[],editing=false,localTicket=null,writeFailed=false;
 let qMax=-1,shown=0,curRound=null,queue=[],animating=false,newestShown=-1;
 
@@ -308,7 +314,7 @@ const revealed=()=>(game?.balls||[]).slice(0,shown);
 function myTicket(){
   if(!game)return null;
   const p=uid&&players.find(x=>x.id===uid&&x.round===game.round&&Array.isArray(x.picks));
-  if(p)return {name:p.name,picks:p.picks,shared:true};
+  if(p)return {name:p.name,co:p.co||"",picks:p.picks,shared:true};
   if(localTicket&&localTicket.round===game.round)return {...localTicket,shared:false};
   return null;
 }
@@ -417,6 +423,8 @@ function renderPanel(){
     el.innerHTML=`<form class="panel" id="betf"><h2>選 6 個號碼（1–${MAXN}）</h2>
       <input id="nm" maxlength="12" placeholder="你的名字" value="${esc(keepName)}" autocomplete="nickname" required aria-label="你的名字" aria-invalid="${nameErr}" aria-describedby="nmErr" ${nameErr?'style="border:2px solid var(--orange);outline:none"':""}>
       ${nameErr?`<div class="err" id="nmErr" role="alert" style="color:var(--orange-ink);font-weight:700;font-size:14px;margin-top:-4px">請先填寫你的名字，再送出投注</div>`:""}
+      <div class="coSel" role="radiogroup" aria-label="你的公司" ${coErr?'style="outline:2px solid var(--orange);outline-offset:3px;border-radius:12px"':""}><span>你的公司</span>${COS.map(c=>`<button type="button" role="radio" aria-checked="${coSel===c}" class="${coSel===c?"on":""}" data-co="${c}">${c}</button>`).join("")}</div>
+      ${coErr?`<div class="err" role="alert" style="color:var(--orange-ink);font-weight:700;font-size:14px;margin-top:-4px">請選擇你的公司（聯亞或聯揚），再送出投注</div>`:""}
       <div class="nums" style="grid-template-columns:repeat(${MAXN===20||MAXN===25?5:MAXN>42||MAXN%7===0?7:6},minmax(0,1fr))">${[...Array(MAXN)].map((_,i)=>`<button type="button" data-n="${i+1}" class="${picks.includes(i+1)?"on":""}" aria-pressed="${picks.includes(i+1)}">${pad(i+1)}</button>`).join("")}</div>
       <div class="acts"><button type="button" class="btn-ghost" id="qp">電腦選號</button><button type="button" class="btn-ghost" id="clr">清除</button>
       <button type="submit" class="btn-main grow" ${picks.length===PICK?"":"disabled"}>送出投注（${picks.length}/6）</button></div></form>`;
@@ -424,10 +432,12 @@ function renderPanel(){
       if(picks.includes(n))picks=picks.filter(x=>x!==n);else if(picks.length<PICK)picks=[...picks,n].sort((x,y)=>x-y);renderPanel()}));
     $("#qp").addEventListener("click",()=>{picks=quickPick();renderPanel()});
     $("#clr").addEventListener("click",()=>{picks=[];renderPanel()});
+    el.querySelectorAll(".coSel button").forEach(b=>b.addEventListener("click",()=>{coSel=b.dataset.co;store.set("partylotto:co",coSel);coErr=false;renderPanel()}));
     $("#nm").addEventListener("input",()=>{if(nameErr&&$("#nm").value.trim()){nameErr=false;const f=document.activeElement===$("#nm");renderPanel();if(f){const i=$("#nm");i.focus();i.setSelectionRange(i.value.length,i.value.length)}}});
     $("#betf").addEventListener("submit",e=>{e.preventDefault();const nm=$("#nm").value.trim();
-      if(!nm){nameErr=true;renderPanel();const i=$("#nm");i.focus();i.scrollIntoView({block:"center",behavior:"smooth"});return}
-      nameErr=false;submitBet(nm)});
+      if(!nm){nameErr=true;coErr=!coSel;renderPanel();const i=$("#nm");i.focus();i.scrollIntoView({block:"center",behavior:"smooth"});return}
+      if(!coSel){nameErr=false;coErr=true;renderPanel();$(".coSel").scrollIntoView({block:"center",behavior:"smooth"});return}
+      nameErr=coErr=false;submitBet(nm)});
     return;
   }
   if(!tk){el.innerHTML=`<div class="panel"><h2>這一局你沒有投注</h2><p class="sub" style="margin:0">一起看開獎，下一局記得在投注時間內選號。</p></div>`;return}
@@ -436,7 +446,7 @@ function renderPanel(){
     :b.length&&r.m===0?`<div class="sub"><b>還沒中任何號碼！</b>再中 3 個有獎，或撐到最後一個都不中，拿「${esc(TIERS[4])}」</div>`
     :b.length&&r.m<3&&3-r.m<=left?`<div class="sub"><b>再中 ${3-r.m} 個就有獎！</b>還剩 ${left} 顆球</div>`
     :b.length&&r.m>=3?`<div class="sub"><b>已經中獎了！</b>再中越多獎越大</div>`:"";
-  el.innerHTML=`<div class="panel ticket"><div class="phase"><span><b>${esc(tk.name)}</b> 的彩券</span><span>中 ${r.m} 個</span></div>
+  el.innerHTML=`<div class="panel ticket"><div class="phase"><span><b>${esc(tk.name)}</b>${tk.co?`（${esc(tk.co)}）`:""} 的彩券</span><span>中 ${r.m} 個</span></div>
     <div class="row">${tk.picks.map(n=>`<span class="ball ${b.includes(n)?"hit":""}">${pad(n)}</span>`).join("")}</div>
     ${hint}
     ${!tk.shared?`<div class="note warn">${writeFailed?"沒有連線權限，":""}你的彩券只存在這支手機上，得獎名單不會顯示你。中獎時舉手就好。</div>`:""}
@@ -524,7 +534,7 @@ function resultCanvas(tk,balls,r){
   const st=new Date(game.startedAt||Date.now());
   T(`${st.getMonth()+1}/${st.getDate()} ${pad(st.getHours())}:${pad(st.getMinutes())} 開局・1–${MAXN} 選 6・開 ${DRAW} 顆`,170,30,"#6B7075",F,400);
   x.fillStyle="#F3F4F5";x.beginPath();x.roundRect(80,220,W-160,150,24);x.fill();
-  T("玩家",262,28,"#6B7075",F,400);T(tk.name,320,64,"#26282A",F,900);
+  T(tk.co?`玩家・${tk.co}`:"玩家",262,28,"#6B7075",F,400);T(tk.name,320,64,"#26282A",F,900);
   T("本局開出號碼",430,32,"#6B7075",F,700);
   const sorted=balls.slice().sort((a,b)=>a-b),rows=row(sorted,505,46,n=>n%2?["#FF801E","#2A1300"]:["#00A3E0","#00202D"],DRAW>10?6:5);
   const y2=505+rows*115+40;T("我的號碼（綠色＝對中）",y2,32,"#6B7075",F,700);
@@ -560,12 +570,27 @@ function downloadCsv(){
   const q=v=>{v=String(v??"");return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
   const tm=ms=>{const d=new Date(ms);return `${d.getMonth()+1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`};
   const nums=a=>a.slice().sort((x,y)=>x-y).map(pad).join(" ");
-  const rows=[["局次","開局時間","號碼範圍","開出號碼","玩家","選的號碼","對中號碼","對中數","獎項"]];
+  const rows=[["局次","開局時間","號碼範圍","開出號碼","玩家","公司","選的號碼","對中號碼","對中數","獎項","獎金"]];let stat=null;
   rounds.forEach((g,i)=>{const tiers=normTiers(g.prizes),need=+g.draw||6;
     const ps=Object.values(pHist[g.round]||{}).map(p=>{const hit=p.picks.filter(n=>g.balls.includes(n)),m=hit.length,dn=g.balls.length>=need,t=dn&&m>=3?6-m:dn&&m===0?4:null;return {...p,hit,m,t}})
       .sort((a,b)=>(a.t??99)-(b.t??99)||b.m-a.m||String(a.name).localeCompare(String(b.name),"zh-Hant"));
-    if(!ps.length)rows.push([i+1,tm(g.startedAt),`1–${g.maxn||30}`,nums(g.balls),"（無人投注）","","","",""]);
-    ps.forEach(p=>rows.push([i+1,tm(g.startedAt),`1–${g.maxn||30}`,nums(g.balls),p.name||"玩家",nums(p.picks),nums(p.hit),p.m,p.t!=null?tiers[p.t]:"未中獎"]))});
+    /* 獎金：用開局時的設定，沒有的話用這台裝置目前的設定 */
+    const amt=(Array.isArray(g.amounts)&&g.amounts.some(x=>+x>0)?g.amounts:(cfg.amounts||[])).map(x=>+x||0),money=t=>t!=null?(amt[t]||0):0;
+    if(!ps.length)rows.push([i+1,tm(g.startedAt),`1–${g.maxn||30}`,nums(g.balls),"（無人投注）","","","","","",""]);
+    ps.forEach(p=>rows.push([i+1,tm(g.startedAt),`1–${g.maxn||30}`,nums(g.balls),p.name||"玩家",p.co||"未填",nums(p.picks),nums(p.hit),p.m,p.t!=null?tiers[p.t]:"未中獎",money(p.t)]));
+    stat={ps,tiers,amt,money}});
+  /* 統計：各獎項 × 公司 人數與金額，最後是兩家合計 */
+  if(stat){const {ps,tiers,amt,money}=stat,cos=[...COS,...(ps.some(p=>!COS.includes(p.co))?["未填"]:[])],coOf=p=>COS.includes(p.co)?p.co:"未填";
+    const nIn=(t,c)=>ps.filter(p=>p.t===t&&coOf(p)===c).length,fmt=n=>n.toLocaleString("en-US");
+    rows.push([],["【獎金統計】"],["獎項","每人獎金",...cos.map(c=>c+" 人數"),"合計人數",...cos.map(c=>c+" 金額"),"合計金額"]);
+    [0,1,2,3,4].forEach(t=>{const ns=cos.map(c=>nIn(t,c)),tot=ns.reduce((a,b)=>a+b,0);rows.push([tiers[t],amt[t]||0,...ns,tot,...ns.map(n=>n*(amt[t]||0)),tot*(amt[t]||0)])});
+    const sumN=c=>ps.filter(p=>p.t!=null&&coOf(p)===c).length,sumM=c=>ps.filter(p=>coOf(p)===c).reduce((a,p)=>a+money(p.t),0);
+    const allN=cos.reduce((a,c)=>a+sumN(c),0),allM=cos.reduce((a,c)=>a+sumM(c),0);
+    rows.push(["合計","",...cos.map(sumN),allN,...cos.map(sumM),allM]);
+    rows.push([],["【兩家公司花費】"],["公司","投注人數","中獎人數","獎金合計"]);
+    cos.forEach(c=>rows.push([c,ps.filter(p=>coOf(p)===c).length,sumN(c),sumM(c)]));
+    rows.push(["兩家合計",ps.length,allN,allM]);
+    if(!amt.some(x=>x>0))rows.push([],["※ 尚未在「設定」填寫各獎金額，金額都以 0 計算"]);}
   const csv="\ufeff"+rows.map(r=>r.map(q).join(",")).join("\r\n");
   const d=new Date(),a=document.createElement("a");
   a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
@@ -580,14 +605,14 @@ async function writeGame(next){
   if(await pub(TOPIC,next))onGame(next);else showMsg("沒送出去，網路不穩，請再按一次。",true);
   busy=false;renderHost();
 }
-function openRound(){closeCfg();writeGame({round:"r"+Date.now(),phase:"betting",balls:[],startedAt:Date.now(),title:cfg.title,sub:cfg.sub,maxn:cfg.maxn,draw:cfg.draw,prizes:cfg.prizes})}
+function openRound(){closeCfg();writeGame({round:"r"+Date.now(),phase:"betting",balls:[],startedAt:Date.now(),title:cfg.title,sub:cfg.sub,maxn:cfg.maxn,draw:cfg.draw,prizes:cfg.prizes,amounts:cfg.amounts||[0,0,0,0,0]})}
 function drawBall1(){const b=game.balls||[];if(b.length>=DRAW||animating)return;
   const left=[...Array(MAXN)].map((_,i)=>i+1).filter(n=>!b.includes(n));
   const nb=b.concat(left[rnd(left.length)]);writeGame({...game,balls:nb,phase:nb.length>=DRAW?"done":"drawing"})}
 async function submitBet(name){
   if(!name||picks.length!==PICK)return;store.set("partylotto:name",name);
-  localTicket={name,picks:picks.slice(),round:game.round};editing=false;renderAll();
-  const rec={id:uid,name,picks:picks.slice(),round:game.round,t:Date.now()};
+  localTicket={name,co:coSel,picks:picks.slice(),round:game.round};editing=false;renderAll();
+  const rec={id:uid,name,co:coSel,picks:picks.slice(),round:game.round,t:Date.now()};
   writeFailed=!(await pub(TP,rec));if(!writeFailed)onPlayer(rec);
   renderAll();
 }
